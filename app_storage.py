@@ -243,6 +243,14 @@ class AppStorage:
                         raise ValueError("Assignment times must use 24-hour HH:MM.")
                 if item.get("difficulty", "") not in ("", "easy", "medium", "hard"):
                     raise ValueError("An assignment has an invalid difficulty.")
+                end_value = item.get("end_date")
+                if end_value is not None:
+                    try:
+                        end = datetime.date.fromisoformat(end_value) if isinstance(end_value, str) else None
+                    except ValueError:
+                        end = None
+                    if end is None or end.isoformat() != end_value or end <= date:
+                        raise ValueError("An assignment has an invalid end date.")
                 notify = item.get("notify")
                 if notify is not None and (type(notify) is not int or notify < 0):
                     raise ValueError("An assignment has an invalid reminder.")
