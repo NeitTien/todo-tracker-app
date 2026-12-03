@@ -88,6 +88,13 @@ class App(tk.Tk):
         self.calendar.assignment_manager.on_select = self.calendar.update_selected_date
 
     def some_logic(self):
+        #** TODAY: always open on today's date (and its month), not wherever it was left last time
+        today = datetime.date.today()
+        self.calendar.current_year = today.year
+        self.calendar.current_month = today.month
+        self.calendar.update_year_label()
+        self.calendar.update_month_label()
+        self.calendar.assignment_manager.select_date(today)
         #Order the loaded tasks the way the Settings say (difficulty or time)
         self.calendar.assignment_manager.set_default_reminder(self.settings.get_default_reminder())
         self.calendar.assignment_manager.set_sort_mode(self.settings.get_task_sort(), notify=False)
