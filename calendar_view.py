@@ -5,7 +5,7 @@ import tkinter.font as tkfont
 
 import time
 
-from assignment_picker import AssignmentManager, DIFFICULTY_CHOICES, DEFAULT_TIME, REMINDER_UNITS, difficulty_color
+from assignment_picker import AssignmentManager, DIFFICULTY_CHOICES, DEFAULT_TIME, REMINDER_UNITS, MONTH_ABBR, difficulty_color
 #CALENDAR GUI
 #This is enum for Months and Days
 months = [
@@ -254,6 +254,37 @@ class CalendarView:
         reminder_unit_menu.grid(row=0, column=2, padx=4)
         tk.Label(reminder_frame, text="before it is due", font=("Arial", 12)).grid(row=0, column=3)
 
+        #** MULTI-DAY: tick the box and pick the last day; the task then shows on every day until then
+        #and is due (time + reminder) on that last day
+        span_on_var = tk.BooleanVar(master=reminder_frame, value=False)
+        span_month_var = tk.StringVar(master=reminder_frame, value=MONTH_ABBR[0])
+        span_day_var = tk.StringVar(master=reminder_frame, value="1")
+        span_year_var = tk.StringVar(master=reminder_frame, value="2026")
+        tk.Checkbutton(
+            reminder_frame, text="Multi-day, ends:", variable=span_on_var, font=("Arial", 12)
+        ).grid(row=0, column=4, padx=(30, 4))
+        span_month_menu = tk.OptionMenu(reminder_frame, span_month_var, *MONTH_ABBR)
+        span_month_menu.config(font=("Arial", 12), width=4)
+        span_month_menu.grid(row=0, column=5)
+        span_day_spin = tk.Spinbox(
+            reminder_frame, from_=1, to=31, width=3, wrap=True,
+            textvariable=span_day_var, font=("Arial", 12), justify="center"
+        )
+        span_day_spin.grid(row=0, column=6, padx=4)
+        span_year_spin = tk.Spinbox(
+            reminder_frame, from_=2000, to=2100, width=5,
+            textvariable=span_year_var, font=("Arial", 12), justify="center"
+        )
+        span_year_spin.grid(row=0, column=7)
+
+        #The end date boxes are only usable while "Multi-day" is ticked
+        def update_span_state(*args):
+            state = "normal" if span_on_var.get() else "disabled"
+            for widget in (span_month_menu, span_day_spin, span_year_spin):
+                widget.config(state=state)
+        span_on_var.trace_add("write", update_span_state)
+        update_span_state()
+
         #Text box under the list: type an assignment for the selected date,
         #then press Enter or click Add
         assignment_entry = tk.Entry(details_frame, font=("Arial", 12))
@@ -295,7 +326,8 @@ class CalendarView:
 
         self.assignment_manager.attach_details_widgets(
             selected_date_label, assignment_list, assignment_entry, add_button, difficulty_var,
-            (hour_var, minute_var, ampm_var), (reminder_on_var, reminder_amount_var, reminder_unit_var)
+            (hour_var, minute_var, ampm_var), (reminder_on_var, reminder_amount_var, reminder_unit_var),
+            (span_on_var, span_month_var, span_day_var, span_year_var)
         )
 
     #This adds the typed text as an assignment, then clears the text box if it worked

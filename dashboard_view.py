@@ -126,7 +126,8 @@ class DashboardView:
         for day_offset in range(30):
             due_date = today + datetime.timedelta(days=day_offset)
 
-            assignments = self.assignment_manager.get_assignments(due_date)
+            #Tasks DUE on this day; a multi-day task shows once, on its last day
+            assignments = self.assignment_manager.due_on(due_date)
 
             if assignments:
                     self.create_date_group(due_date, assignments)
@@ -170,7 +171,7 @@ class DashboardView:
         date_label.pack(fill="x", pady=(0, 5))
 
         #Assignment list
-        for assignment in assignments:
+        for owner, assignment in assignments:
             assignment_frame = tk.Frame(
                 date_frame,
                 bd=1,
@@ -183,7 +184,9 @@ class DashboardView:
             assignment_label = tk.Label(
                 assignment_frame,
                 #** TIME: show the due time in front of the name when there is one
-                text=(time_to_12h(assignment.get("time", "")) + " - " if assignment.get("time") else "") + assignment["title"],
+                text=(time_to_12h(assignment.get("time", "")) + " - " if assignment.get("time") else "") + assignment["title"]
+                #** MULTI-DAY: say when a multi-day task started
+                + (f" (started {owner.strftime('%b')} {owner.day})" if owner != due_date else ""),
                 font=("Arial", 11),
                 anchor="w"
             )

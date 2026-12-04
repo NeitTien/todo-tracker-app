@@ -8,6 +8,8 @@ Edit time changes an assignment's due time, using a 24-hour HH:MM value.
 Blocked dates reject new assignments; existing ones can still be managed.
 Each assignment can have a difficulty (easy / medium / hard) that colors its text.
 Each new assignment gets a due time (11:59 PM unless the user picks another one).
+An assignment can span several days: it is stored under its first day with an "end_date",
+shows on every day in between, and is due (time and reminder) on its last day.
 """
 
 import datetime
@@ -54,6 +56,22 @@ REMINDER_UNITS = {"minutes": 1, "hours": 60, "days": 1440}
 DEFAULT_REMINDER_MINUTES = 60
 MAX_REMINDER_AMOUNT = 999
 
+#** MULTI-DAY: an assignment is stored under its first day. An optional "end_date" (YYYY-MM-DD text,
+#later than the first day) makes it last through that day: it shows on every day in between
+MONTH_ABBR = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+
+#The last day of an assignment stored under `date` (the same day when it is a one-day assignment)
+def end_date_of(date, assignment):
+    value = assignment.get("end_date")
+    if value:
+        try:
+            end = datetime.date.fromisoformat(value)
+        except ValueError:
+            return date
+        if end > date:
+            return end
+    return date
+
 #90 -> (90, "minutes"), 120 -> (2, "hours"), 2880 -> (2, "days")
 def split_minutes(total):
     for unit in ("days", "hours"):
@@ -71,7 +89,8 @@ def due_datetime(date, assignment):
     value = assignment.get("time", "")
     if not value:
         return None
-    return datetime.datetime.combine(date, datetime.time(int(value[:2]), int(value[3:5])))
+    #A multi-day assignment is due on its last day
+    return datetime.datetime.combine(end_date_of(date, assignment), datetime.time(int(value[:2]), int(value[3:5])))
 
 def time_to_12h(value):
     #"23:59" -> "11:59 PM" ("" -> "", for assignments that have no time)
@@ -99,6 +118,8 @@ class AssignmentManager:
         self.default_reminder = DEFAULT_REMINDER_MINUTES #Minutes before due for new tasks (None = no reminder)
         self.reminder_window = None #The reminder popup, while one is open
         self.summary_window = None #The "due today" popup shown when Limiter opens
+        self.shown_tasks = [] #(first day, assignment) for each row of the details list
+        self.editing_ref = None #(first day, assignment) being edited
 
 
         self.status = tk.StringVar(
@@ -141,8 +162,9 @@ class AssignmentManager:
         self.difficulty_var = None #Difficulty choice (radio buttons) next to the text box
         self.time_vars = None #(hour, minute, AM/PM) boxes next to the text box
         self.reminder_vars = None #(on/off, amount, unit) of the "Remind me" row
+        self.span_vars = None #(multi-day on/off, month, day, year) of the end date boxes
 
-    def attach_details_widgets(self, selected_date_label, assignment_list, assignment_entry=None, add_button=None, difficulty_var=None, time_vars=None, reminder_vars=None):
+    def attach_details_widgets(self, selected_date_label, assignment_list, assignment_entry=None, add_button=None, difficulty_var=None, time_vars=None, reminder_vars=None, span_vars=None):
         #Point this at the widgets that show the selected
         #date and its assignment list, then do an initial render
         self.selected_date_label = selected_date_label
@@ -152,7 +174,9 @@ class AssignmentManager:
         self.difficulty_var = difficulty_var
         self.time_vars = time_vars
         self.reminder_vars = reminder_vars
+        self.span_vars = span_vars
         self.set_chosen_reminder(self.default_reminder)
+        self.reset_span()
         self.update_selected_details()
 
     def notify_change(self):
@@ -166,7 +190,55 @@ class AssignmentManager:
     def get_assignments(self, date):
         #Debug purpose
         #print(self.assignments)
-        return self.assignments.get(date, [])
+        return [assignment for owner, assignment in self.tasks_on(date)]
+
+    #** MULTI-DAY: every task on a date, as (first day, assignment): the ones that start on it plus
+    #the multi-day ones from earlier days that are still going, in the order picked in Settings
+    def tasks_on(self, date):
+        found = []
+        for owner, items in self.assignments.items():
+            if owner > date:
+                continue
+            for assignment in items:
+                if owner == date or date <= end_date_of(owner, assignment):
+                    found.append((owner, assignment))
+        found.sort(key=lambda entry: self.sort_key(entry[1]))
+        return found
+
+    #The tasks that are DUE on a date (their last day), as (first day, assignment) - for the dashboard
+    def due_on(self, date):
+        found = [
+            (owner, assignment)
+            for owner, items in self.assignments.items()
+            for assignment in items
+            if end_date_of(owner, assignment) == date
+        ]
+        found.sort(key=lambda entry: self.sort_key(entry[1]))
+        return found
+
+    #Text for one row of the list on `date`: "11:59 PM - Essay", or for a multi-day one
+    #"11:59 PM - Essay (day 3 of 3)" on its last day / "Essay (day 1 of 3, due Dec 6 11:59 PM)" before it
+    def list_text(self, owner, assignment, date):
+        end = end_date_of(owner, assignment)
+        if end == owner:
+            return self.assignment_text(assignment)
+        day, total = (date - owner).days + 1, (end - owner).days + 1
+        if date == end:
+            return f"{self.assignment_text(assignment)} (day {day} of {total})"
+        due = f"{MONTH_ABBR[end.month - 1]} {end.day}"
+        if assignment.get("time"):
+            due += f" {time_to_12h(assignment['time'])}"
+        return f"{assignment['title']} (day {day} of {total}, due {due})"
+
+    #Removes one assignment (found by identity) from the day it is stored under
+    def remove_task(self, owner, task):
+        items = self.assignments.get(owner, [])
+        for index, assignment in enumerate(items):
+            if assignment is task:
+                items.pop(index)
+                break
+        if not items:
+            self.assignments.pop(owner, None)
     
     def is_blocked(self, date):
         return date in self.blocked_dates
@@ -312,11 +384,11 @@ class AssignmentManager:
     def show_daily_summary(self, today=None, now=None):
         now = now or datetime.datetime.now()
         today = today or now.date()
-        items = list(self.assignments.get(today, []))
-        if not items:
+        pairs = self.tasks_on(today) #Includes multi-day tasks that are still going
+        if not pairs:
             return []
-        self.display_daily_summary(today, items, now)
-        return items
+        self.display_daily_summary(today, pairs, now)
+        return [assignment for owner, assignment in pairs]
 
     #The popup itself (non-modal, like the reminder popup)
     def display_daily_summary(self, today, items, now):
@@ -333,9 +405,9 @@ class AssignmentManager:
         tk.Label(window, text=self.date_text(today), font=("Arial", 11)).pack(padx=20, pady=(0, 8))
         body = tk.Frame(window, bg="white", highlightbackground="gray", highlightthickness=1)
         body.pack(padx=20, fill="x")
-        for assignment in items[:MAX_SHOWN]:
-            due = due_datetime(today, assignment)
-            line = self.assignment_text(assignment)
+        for owner, assignment in items[:MAX_SHOWN]:
+            due = due_datetime(owner, assignment)
+            line = self.list_text(owner, assignment, today)
             if due is not None and due <= now:
                 line += "  (time has passed)"
             tk.Label(
@@ -374,6 +446,44 @@ class AssignmentManager:
         tk.Button(window, text="OK", font=("Arial", 12), width=8, command=window.destroy).pack(pady=15)
         window.bell()
 
+    #The end date picked next to the text box, for an assignment that starts on `start`:
+    #(end date, None) for a multi-day one, (None, None) for a one-day one,
+    #or (None, "error text") when the boxes do not hold a usable end date
+    def chosen_end_date(self, start):
+        if self.span_vars is None or not self.span_vars[0].get():
+            return None, None
+        _, month_var, day_var, year_var = self.span_vars
+        try:
+            end = datetime.date(int(year_var.get()), MONTH_ABBR.index(month_var.get()) + 1, int(day_var.get()))
+        except ValueError:
+            return None, "That end date is not a real date."
+        if end < start:
+            return None, "The end date can't be before the start date."
+        if end == start:
+            return None, None
+        return end, None
+
+    def show_end_date(self, end):
+        _, month_var, day_var, year_var = self.span_vars
+        month_var.set(MONTH_ABBR[end.month - 1])
+        day_var.set(str(end.day))
+        year_var.set(str(end.year))
+
+    #Show an assignment's end date in the boxes (multi-day on), or off with the next day suggested
+    def set_chosen_span(self, owner, assignment):
+        if self.span_vars is None:
+            return
+        end = end_date_of(owner, assignment)
+        self.span_vars[0].set(end > owner)
+        self.show_end_date(end if end > owner else owner + datetime.timedelta(days=1))
+
+    #Back to "one day"; the boxes suggest the day after the selected date
+    def reset_span(self):
+        if self.span_vars is None:
+            return
+        self.span_vars[0].set(False)
+        self.show_end_date(self.selected_date + datetime.timedelta(days=1))
+
     def normalize_time(self, value):
         """Return HH:MM, allow blank for no time, or raise ValueError."""
         value = value.strip()
@@ -405,15 +515,16 @@ class AssignmentManager:
                 initial_value = value
 
     def choose_assignment(self, date, action):
-        items = self.assignments.get(date, [])
-        if not items:
+        pairs = self.tasks_on(date)
+        if not pairs:
             messagebox.showinfo(
                 action, "There are no assignments on this date.", 
                 parent=self.parent
             )
             return None
         # Dialog provides OK/Cancel and returns None when cancelled or closed.
-        return AssignmentPicker(self.parent, date, action, items).result
+        index = AssignmentPicker(self.parent, date, action, [assignment for owner, assignment in pairs]).result
+        return None if index is None else pairs[index] #(first day, assignment)
 
     # MENU ACTIONS
     def add_assignment(self):
@@ -462,12 +573,11 @@ class AssignmentManager:
 
     def remove_assignment(self):
         date = self.selected_date
-        index = self.choose_assignment(date, "Remove assignment")
-        if index is None:
+        choice = self.choose_assignment(date, "Remove assignment")
+        if choice is None:
             return
-        removed = self.assignments[date].pop(index)
-        if not self.assignments[date]:
-            del self.assignments[date]
+        owner, removed = choice
+        self.remove_task(owner, removed)
 
         self.cancel_edit() #Removing an item can change the index being edited.
         self.update_selected_details()
@@ -488,11 +598,11 @@ class AssignmentManager:
 
     def edit_time(self):
         date = self.selected_date
-        index = self.choose_assignment(date, "Edit time")
-        if index is None:
+        choice = self.choose_assignment(date, "Edit time")
+        if choice is None:
             return
 
-        self.assignment = self.assignments[date][index]
+        owner, self.assignment = choice
         new_time = self.ask_for_time(
             date, 
             self.assignment["title"], 
@@ -502,7 +612,7 @@ class AssignmentManager:
         if new_time is None:
             return
         self.assignment["time"] = new_time
-        self.apply_reminder(date, self.assignment, self.assignment.get("notify")) #New time = new reminder moment
+        self.apply_reminder(owner, self.assignment, self.assignment.get("notify")) #New time = new reminder moment
         self.update_selected_details()
         self.notify_change()
         self.status.set(f"Updated time for '{self.assignment['title']}' on {date.isoformat()}.")
@@ -510,6 +620,8 @@ class AssignmentManager:
     #Switch the button next to the text box between "Add" (new assignment) and "Save" (editing one)
     def set_editing(self, index):
         self.editing_index = index
+        if index is None:
+            self.editing_ref = None
         if self.add_button is not None:
             self.add_button.config(text="Save" if index is not None else "Add")
 
@@ -520,43 +632,49 @@ class AssignmentManager:
             self.set_chosen_difficulty("")
             self.set_chosen_time(DEFAULT_TIME)
             self.set_chosen_reminder(self.default_reminder)
+            self.reset_span()
             if self.assignment_entry is not None:
                 self.assignment_entry.delete(0, tk.END)
 
     #Load the selected assignment's name into the text box so it can be changed
     def start_edit(self):
-        items = self.assignments.get(self.selected_date, [])
+        shown = self.shown_tasks
         selection = self.assignment_list.curselection() if self.assignment_list else ()
-        if not items or not selection:
+        if not shown or not selection or selection[0] >= len(shown):
             self.status.set("Click an assignment in the list first, then press Edit.")
             return
 
         index = selection[0]
+        owner, assignment = shown[index]
         self.set_editing(index)
+        self.editing_ref = (owner, assignment)
         self.assignment_entry.delete(0, tk.END)
-        self.assignment_entry.insert(0, items[index]["title"])
-        self.set_chosen_difficulty(items[index].get("difficulty", "")) #Show its current difficulty
-        self.set_chosen_time(items[index].get("time", "")) #...and its current time
-        self.set_chosen_reminder(items[index].get("notify")) #...and its reminder
+        self.assignment_entry.insert(0, assignment["title"])
+        self.set_chosen_difficulty(assignment.get("difficulty", "")) #Show its current difficulty
+        self.set_chosen_time(assignment.get("time", "")) #...and its current time
+        self.set_chosen_reminder(assignment.get("notify")) #...and its reminder
+        self.set_chosen_span(owner, assignment) #...and its end date
         self.assignment_entry.focus_set()
-        self.status.set("Change the name, difficulty, time or reminder, then press Enter or Save (Escape to cancel).")
+        self.status.set("Change the name, difficulty, time, reminder or end date, then press Enter or Save (Escape to cancel).")
 
     #Delete the assignment selected in the list from the selected date
     def remove_selected(self):
         date = self.selected_date
-        items = self.assignments.get(date, [])
+        shown = self.shown_tasks
         selection = self.assignment_list.curselection() if self.assignment_list else ()
-        if not items or not selection:
+        if not shown or not selection or selection[0] >= len(shown):
             self.status.set("Click an assignment in the list first, then press Remove.")
             return
 
-        removed = items.pop(selection[0])
-        if not items:
-            del self.assignments[date]
+        owner, removed = shown[selection[0]]
+        self.remove_task(owner, removed) #A multi-day assignment is removed from all of its days
         self.cancel_edit() #The list shifted, so any edit in progress is stopped
         self.update_selected_details()
         self.notify_change()
-        self.status.set(f"Removed '{removed['title']}' from {date.isoformat()}.")
+        if end_date_of(owner, removed) != owner:
+            self.status.set(f"Removed '{removed['title']}' (all of its days).")
+        else:
+            self.status.set(f"Removed '{removed['title']}' from {date.isoformat()}.")
 
     #Add an assignment typed in the text box under the list to the selected date
     #(or save the new name if an assignment is being edited)
@@ -577,25 +695,39 @@ class AssignmentManager:
             self.status.set(f"Enter a whole number from 1 to {MAX_REMINDER_AMOUNT} for the reminder.")
             return False
 
-        #Editing changes the assignment's name, difficulty, time and reminder
+        #An assignment starts on the day it is stored under (when editing, that may be an earlier day)
+        editing = self.editing_index is not None
+        start = self.editing_ref[0] if editing and self.editing_ref else date
+        end_date, end_error = self.chosen_end_date(start)
+        if end_error:
+            self.status.set(end_error)
+            return False
+
+        #Editing changes the assignment's name, difficulty, time, reminder and end date
         #(allowed on blocked dates too, since existing assignments can still be managed)
-        if self.editing_index is not None:
-            items = self.assignments.get(date, [])
-            if self.editing_index >= len(items):
+        if editing:
+            ref = self.editing_ref
+            if ref is None or not any(a is ref[1] for a in self.assignments.get(ref[0], [])):
                 self.set_editing(None)
                 return False
-            items[self.editing_index]["title"] = title
-            items[self.editing_index]["difficulty"] = self.chosen_difficulty()
-            items[self.editing_index]["time"] = time_value
-            self.apply_reminder(date, items[self.editing_index], reminder_minutes)
+            owner, assignment = ref
+            assignment["title"] = title
+            assignment["difficulty"] = self.chosen_difficulty()
+            assignment["time"] = time_value
+            if end_date:
+                assignment["end_date"] = end_date.isoformat()
+            else:
+                assignment.pop("end_date", None)
+            self.apply_reminder(owner, assignment, reminder_minutes)
             self.set_editing(None)
             self.set_chosen_difficulty("") #Back to None for the next assignment
             self.set_chosen_time(DEFAULT_TIME) #...and back to 11:59 PM
             self.set_chosen_reminder(self.default_reminder) #...and the default reminder
-            self.sort_assignments(date)
+            self.reset_span() #...and one day
+            self.sort_assignments(owner)
             self.update_selected_details()
             self.notify_change()
-            self.status.set(f"Updated '{title}' on {date.isoformat()}.")
+            self.status.set(f"Updated '{title}'.")
             return True
 
         if date in self.blocked_dates:
@@ -603,15 +735,21 @@ class AssignmentManager:
             return False
 
         new_assignment = {"title": title, "time": time_value, "difficulty": self.chosen_difficulty()}
+        if end_date:
+            new_assignment["end_date"] = end_date.isoformat() #Set before the reminder, which counts from the last day
         self.apply_reminder(date, new_assignment, reminder_minutes)
         self.assignments.setdefault(date, []).append(new_assignment)
         self.set_chosen_difficulty("") #Back to None for the next assignment
         self.set_chosen_time(DEFAULT_TIME) #...and back to 11:59 PM
         self.set_chosen_reminder(self.default_reminder) #...and the default reminder
+        self.reset_span() #...and one day
         self.sort_assignments(date)
         self.update_selected_details()
         self.notify_change() #Redraws the calendar so the date's box shows the new assignment
-        self.status.set(f"Added '{title}' to {date.isoformat()}.")
+        if end_date:
+            self.status.set(f"Added '{title}' from {date.isoformat()} to {end_date.isoformat()}.")
+        else:
+            self.status.set(f"Added '{title}' to {date.isoformat()}.")
         return True
 
     # SELECT A DATE AND OPEN ITS CONTEXT MENU
@@ -624,20 +762,21 @@ class AssignmentManager:
         self.selected_date_label.config(text=f"{self.date_text(self.selected_date)}{blocked}")
         self.assignment_list.delete(0, tk.END)
 
-        items = self.assignments.get(self.selected_date, [])
-        for index, assignment in enumerate(items):
-            self.assignment_list.insert(tk.END, self.assignment_text(assignment))
+        self.shown_tasks = self.tasks_on(self.selected_date)
+        for index, (owner, assignment) in enumerate(self.shown_tasks):
+            self.assignment_list.insert(tk.END, self.list_text(owner, assignment, self.selected_date))
             color = difficulty_color(assignment.get("difficulty", ""))
             if color:
                 #selectforeground keeps the color when the row is highlighted
                 self.assignment_list.itemconfig(index, foreground=color, selectforeground=color)
-        if not items:
+        if not self.shown_tasks:
             self.assignment_list.insert(tk.END, "No assignments today. Enter assignments:")
 
 
     def select_date(self, date):
         self.selected_date = date
         self.cancel_edit() #Picking another date stops any edit in progress
+        self.reset_span() #The end date boxes suggest the day after the newly selected date
         self.update_selected_details()
         if self.assignment_entry is not None:
             self.assignment_entry.focus_set() #Ready to type right after clicking a date
@@ -650,7 +789,7 @@ class AssignmentManager:
 
     def show_menu(self, event, date):
         self.select_date(date)
-        has_assignments = bool(self.assignments.get(date))
+        has_assignments = bool(self.tasks_on(date))
 
         # Indices match the menu entries created in create_gui(); 2 is a separator.
         self.menu.entryconfig(0, state="disabled" if date in self.blocked_dates else "normal")
