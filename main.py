@@ -12,7 +12,6 @@ import sidebar_view
 import blocker #** BLOCKER FEATURE
 
 import time
-
 class App(tk.Tk):
     def __init__(self):
         #This INIT a WINDOW object for Tkinter Function
