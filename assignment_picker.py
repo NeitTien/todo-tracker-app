@@ -1,17 +1,3 @@
-"""Limiter calendar with a right-click menu on every date.
-
-Run: python main.py
-Uses only Python's standard library and Tkinter.
-
-main.py connects AppStorage so assignments and blocked dates survive closing the app.
-Edit time changes an assignment's due time, using a 24-hour HH:MM value.
-Blocked dates reject new assignments; existing ones can still be managed.
-Each assignment can have a difficulty (easy / medium / hard) that colors its text.
-Each new assignment gets a due time (11:59 PM unless the user picks another one).
-An assignment can span several days: it is stored under its first day with an "end_date",
-shows on every day in between, and is due (time and reminder) on its last day.
-"""
-
 import datetime
 import tkinter as tk
 from tkinter import simpledialog, messagebox
@@ -20,8 +6,6 @@ from tkinter import simpledialog, messagebox
 # Example: assignments[datetime.date(2026, 9, 23)] = [
 #     {"title": "Finish Python homework", "time": "14:30"}
 # ]
-
-#date_buttons = {} #I dont know wat this is for yet
 
 #** DIFFICULTY COLORS: an assignment's "difficulty" is "" (none), "easy", "medium" or "hard"
 #No difficulty keeps the normal text color. The shades change with the background they sit on,

@@ -404,7 +404,7 @@ class CalendarView:
     #Redraws the dates once the window stops being resized (only when the grid's size really changed)
     def on_grid_resize(self, event):
         size = (event.width, event.height)
-        print("configure", size, "last", getattr(self, "last_grid_size", None))
+        #print("configure", size, "last", getattr(self, "last_grid_size", None))
         if size == getattr(self, "last_grid_size", None):
             return
         self.last_grid_size = size
@@ -434,7 +434,6 @@ class CalendarView:
 
     #For Calendar Day (Days of a month)
     def update_calendar_day(self):
-        haha = time.perf_counter()
         #This for-loop will destroy the previous grid
         #so that the calendar will not be overlapped
         #the data is not affected by this deletion
@@ -442,7 +441,6 @@ class CalendarView:
             widget.destroy()
 
         self.build_calendar_grid()
-        print(f"Duck {1000*(time.perf_counter() - haha):.2f} ms")
 
     def build_calendar_grid(self):
         #Recheck the current day of month

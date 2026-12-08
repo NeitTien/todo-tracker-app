@@ -4,12 +4,12 @@ from app_storage import AppStorage
 import calendar
 import datetime
 from pathlib import Path
-#import holidays #Potentially can be used to insert holidays to the calendar
-import settings
-import dashboard_view
-import calendar_view
-import sidebar_view
-import blocker #** BLOCKER FEATURE
+
+import settings #SETTING FEATURE
+import dashboard_view #DASHBOARD FEATURE
+import calendar_view #CALENDAR FEATURE
+import sidebar_view #SIDEBAR FEATURE
+import blocker #BLOCKER FEATURE
 
 import time
 class App(tk.Tk):
@@ -75,7 +75,7 @@ class App(tk.Tk):
         #Settings Option object
         self.settings = settings.Settings(self)
 
-        #** BLOCKER FEATURE: Blocker object (blocks sites/apps)
+        #Blocker object (blocks sites/apps)
         self.blocker = blocker.Blocker(self)
 
         #Sidebar View object
@@ -114,14 +114,9 @@ class App(tk.Tk):
         self.main_frame.grid_rowconfigure(0, weight=1)
 
     def refresh_views(self):
-        #t = time.perf_counter()
         self.calendar.update_calendar_day()
-        #t0 = time.perf_counter()
         self.dashboard.refresh_dashboard()
-        #t1 = time.perf_counter()
         self.save_progress()
-        #t2 = time.perf_counter()
-        #print(f"calendar {1000*(t0-t):.1f} | dashboard {1000*(t1-t0):.1f} | save {1000*(t2-t1):.1f} ms")
 
     def save_progress(self, show_error=True):
         if not self.storage_ready:
