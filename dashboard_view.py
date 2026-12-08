@@ -131,26 +131,6 @@ class DashboardView:
 
             if assignments:
                     self.create_date_group(due_date, assignments)
-
-        """
-        assignments_by_date = {
-            today: [
-                "Database Homework",
-                "Chapter Review"
-            ],
-            today + datetime.timedelta(days=1): [
-                "SQL Practice Problems"
-            ],
-            today + datetime.timedelta(days=3): [
-                "Project Milestone"
-            ]
-        }
-        """
-
-        #for due_date, assignments in assignments_by_date.items():
-        #self.create_date_group(due_date, assignments)
-
-        
     
     def create_date_group(self, due_date, assignments):
         date_frame = tk.Frame(self.content_frame)
