@@ -2,11 +2,14 @@ import os
 import platform
 import subprocess
 import tkinter as tk
+import ctypes
 from tkinter import messagebox
 try:
     import psutil #** BLOCKER: pip install psutil
-except ImportError:
+    PSUTIL_IMPORT_ERROR = None
+except Exception as e:
     psutil = None #** BLOCKER: app still opens without psutil, the button just warns
+    PSUTIL_IMPORT_ERROR = repr(e)
 
 #** ================= BLOCKER FEATURE (whole file) ================= **
 #This class blocks websites (by editing the hosts file) and apps (by closing them)
@@ -214,10 +217,9 @@ class Blocker:
     def toggle_blocker(self):
         #Stop early if psutil is not installed, so the app does not crash
         if psutil is None:
-            pip_cmd = "py -m pip" if platform.system() == "Windows" else "python3 -m pip"
             messagebox.showwarning(
                 "Blocker",
-                f"The Blocker needs psutil. Run: {pip_cmd} install -r requirements.txt"
+                f"Could not load psutil.\n\nError: {PSUTIL_IMPORT_ERROR}"
             )
             return
 
@@ -226,16 +228,14 @@ class Blocker:
         if self.blocking_active:
             try:
                 self.block_sites()
-            except PermissionError:
-                if platform.system() == "Windows":
-                    admin_hint = "as Administrator (right-click your terminal > Run as administrator)"
-                else:
-                    admin_hint = "with sudo"
-                messagebox.showwarning(
-                    "Blocker",
-                    "Could not edit the hosts file (needs admin rights), so only "
-                    f"app blocking is active. Quit and reopen this app {admin_hint} "
-                    "to also block sites."
+
+            except PermissionError as e:
+                messagebox.showerror(
+                    "Hosts File Error",
+                    f"Administrator: {ctypes.windll.shell32.IsUserAnAdmin()}\n\n"
+                    f"Hosts path: {self.get_hosts_path()}\n\n"
+                    f"Error: {repr(e)}\n"
+                    f"Windows error code: {e.winerror}"
                 )
             self.check_blocked_apps()
             self.button_blocker.config(text="Blocker: ON", background="#FFCCCC", foreground="#8B0000")
