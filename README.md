@@ -6,6 +6,8 @@ A Windows desktop application for managing tasks, schedules, reminders, and bloc
 
 [**Download the latest version of Limiter (Windows)**](https://github.com/NeitTien/todo-tracker-app/releases/tag/v1.0.1)
 
+[**View all the release versions here**](https://github.com/NeitTien/todo-tracker-app/releases)
+
 ## Requirements
 
 - Windows 10/11
@@ -84,4 +86,5 @@ To run with administrator privileges (required for website blocking):
    ```
 
 ## License
-
+This project is licensed under the MIT License.
+See the [LICENSE](LICENSE) file for details.
